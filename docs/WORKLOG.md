@@ -7,6 +7,7 @@ Newest entry at the top. One dated entry per task: what changed, where, how veri
 ### 2026-11-30 — Deployed to staging: address switch, AI limit messages, vehicle year hidden, contract correction flow
 - **Committed and pushed to `dev` and deployed by the "Deployment" steps** (Abulkalam asked in chat; straight to `dev`, no PRs, his 2026-11-26 instruction): backend `a39ca49` (with `e736813`), frontend `6fdf6ef` (with `da64015`). Deploy worktrees on those commits, both linked to `car-rental-staging`.
 - **Checks:** pre-deploy `No migrations are pending`; backend started clean with `GET /drivers/:driverId/contracts`, `POST /contracts/:id/new-draft`, `POST /contracts/:id/void` mapped; frontend 200, `/docs` 200, the new routes answer 401 without login; the live bundle holds "Void contract", "New contract", "Previous contracts" and the address switch. Staging variables unchanged (demo mode on, SMS live).
+- **Follow-up 2026-11-30 (frontend `d1e8f0f`, deployed):** a paper-contract or hand-set-rent driver had no button to start a firma contract (the card only offered "Create contract" to a driver with nothing); a "New contract" link now sits next to "Change rent". Checked locally and in the live bundle.
 - **Not done:** a void and a new contract tried on staging by hand (Abulkalam or Saad, with a test driver).
 
 ---
