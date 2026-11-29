@@ -4,6 +4,13 @@ Newest entry at the top. One dated entry per task: what changed, where, how veri
 
 ---
 
+### 2026-11-30 — Deployed to staging: address switch, AI limit messages, vehicle year hidden, contract correction flow
+- **Committed and pushed to `dev` and deployed by the "Deployment" steps** (Abulkalam asked in chat; straight to `dev`, no PRs, his 2026-11-26 instruction): backend `a39ca49` (with `e736813`), frontend `6fdf6ef` (with `da64015`). Deploy worktrees on those commits, both linked to `car-rental-staging`.
+- **Checks:** pre-deploy `No migrations are pending`; backend started clean with `GET /drivers/:driverId/contracts`, `POST /contracts/:id/new-draft`, `POST /contracts/:id/void` mapped; frontend 200, `/docs` 200, the new routes answer 401 without login; the live bundle holds "Void contract", "New contract", "Previous contracts" and the address switch. Staging variables unchanged (demo mode on, SMS live).
+- **Not done:** a void and a new contract tried on staging by hand (Abulkalam or Saad, with a test driver).
+
+---
+
 ### 2026-11-30 — Contract correction flow: Void, New contract, Previous contracts (D120, B153, B96 item 1)
 - **Built on `dev` in the main checkouts, NOT committed, NOT pushed** (all revisions go together). No migration. Plan: `C:\Users\DELL\.claude\plans\velvet-wibbling-stearns.md`.
 - **Backend:** `FirmaClient.cancel` (HTTP `POST /signing-requests/:id/cancel`, shared `requestJson`); `ContractTrackingService.voidContract` (`POST /contracts/:id/void`, audit `contract.void`); `ContractsService.newDraftFrom` (`POST /contracts/:id/new-draft`), `listForDriver` (`GET /drivers/:driverId/contracts`), `getOne`; one pending contract per driver (driver row lock in `createDraft` / `newDraftFrom`, check in `sendForSigning`); start date never on a charged day (send); hand-set rents from the start date replaced at signing (audit `recurring_charge.replaced_by_contract`). New `contract-correction.ts` (+ spec), `last-rent.ts` (D101 uses it too). `openapi.json` re-exported.
