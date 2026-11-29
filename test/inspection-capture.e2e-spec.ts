@@ -254,7 +254,7 @@ describe("the driver's capture routes (Module 3 step 3, test database)", () => {
         type: "check_in",
         language: "en",
         vehicle: {
-          model: "2021 Toyota Camry",
+          model: "Toyota Camry",
           plate: "AB 12345",
           vinLast4: "3456",
         },

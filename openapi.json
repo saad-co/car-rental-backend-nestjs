@@ -2141,6 +2141,120 @@
         "tags": [
           "Contracts"
         ]
+      },
+      "get": {
+        "operationId": "ContractsController_listForDriver",
+        "parameters": [
+          {
+            "name": "driverId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": true,
+            "in": "query",
+            "description": "Page number, starting at 1.",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": true,
+            "in": "query",
+            "description": "Items per page (1 to 100).",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractListDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`GET /drivers/:driverId/contracts`: every contract of the driver, newest first, paginated (D120). `404` unknown driver.",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/contracts/{id}/new-draft": {
+      "post": {
+        "operationId": "ContractsController_newDraftFrom",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`POST /contracts/:id/new-draft`: a new draft copied from this contract (D120 \"New contract\"): after a signed one, the\nfirst billable start date and every one-time charge at 0; after a voided, declined or expired one, the same values.\n`404` unknown id; `409` it is a draft, or the driver already has a pending contract.",
+        "tags": [
+          "Contracts"
+        ]
+      }
+    },
+    "/contracts/{id}/void": {
+      "post": {
+        "operationId": "ContractsController_voidContract",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "`POST /contracts/:id/void`: cancels a contract waiting for signature in firma (D120 \"Void\"); the driver's link stops\nworking and the contract becomes `cancelled`. `404` unknown id; `409` not waiting for signature (its real status is in\nthe message); `502` firma refused or did not answer; `503` no firma key.",
+        "tags": [
+          "Contracts"
+        ]
       }
     },
     "/contracts/{id}": {
@@ -7623,7 +7737,7 @@
         "properties": {
           "model": {
             "type": "string",
-            "description": "Year, make and model, e.g. \"2015 Toyota Prius Hybrid\"."
+            "description": "Make and model without the model year, e.g. \"Toyota Prius Hybrid\" (D119)."
           },
           "color": {
             "type": "string",
@@ -8169,6 +8283,33 @@
           "excessMileageCents",
           "insuranceExcessCents",
           "otherRecurringCents"
+        ]
+      },
+      "ContractListDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContractDto"
+            }
+          },
+          "total": {
+            "type": "number",
+            "description": "Number of the driver's contracts, across all pages."
+          },
+          "page": {
+            "type": "number"
+          },
+          "limit": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "limit"
         ]
       },
       "ContractMissingDto": {

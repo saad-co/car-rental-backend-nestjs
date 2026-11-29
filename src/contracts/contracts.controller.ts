@@ -9,7 +9,9 @@ import {
   ParseUUIDPipe,
   Post,
   Put,
+  Query,
 } from "@nestjs/common";
+import { PaginationQueryDto } from "../common/dto/pagination-query.dto.js";
 import { ApiBadRequestResponse } from "@nestjs/swagger";
 import { CurrentUser } from "../auth/current-user.decorator.js";
 import type { AuthenticatedUser } from "../auth/jwt-auth.guard.js";
@@ -26,6 +28,7 @@ import {
   ContractDocumentsDto,
   ContractDto,
   ContractInputDto,
+  ContractListDto,
   ContractMissingDto,
   ContractNumbersDto,
   ContractNumbersInputDto,
@@ -106,6 +109,43 @@ export class ContractsController {
     @CurrentUser() admin: AuthenticatedUser,
   ): Promise<ContractDto> {
     return this.contracts.createDraft(driverId, body, admin.id);
+  }
+
+  /** `GET /drivers/:driverId/contracts`: every contract of the driver, newest first, paginated (D120). `404` unknown driver. */
+  @Get("drivers/:driverId/contracts")
+  listForDriver(
+    @Param("driverId", ParseUUIDPipe) driverId: string,
+    @Query() query: PaginationQueryDto,
+  ): Promise<ContractListDto> {
+    return this.contracts.listForDriver(driverId, query.page, query.limit);
+  }
+
+  /**
+   * `POST /contracts/:id/new-draft`: a new draft copied from this contract (D120 "New contract"): after a signed one, the
+   * first billable start date and every one-time charge at 0; after a voided, declined or expired one, the same values.
+   * `404` unknown id; `409` it is a draft, or the driver already has a pending contract.
+   */
+  @Post("contracts/:id/new-draft")
+  newDraftFrom(
+    @Param("id", ParseUUIDPipe) id: string,
+    @CurrentUser() admin: AuthenticatedUser,
+  ): Promise<ContractDto> {
+    return this.contracts.newDraftFrom(id, admin.id);
+  }
+
+  /**
+   * `POST /contracts/:id/void`: cancels a contract waiting for signature in firma (D120 "Void"); the driver's link stops
+   * working and the contract becomes `cancelled`. `404` unknown id; `409` not waiting for signature (its real status is in
+   * the message); `502` firma refused or did not answer; `503` no firma key.
+   */
+  @Post("contracts/:id/void")
+  @HttpCode(HttpStatus.OK)
+  async voidContract(
+    @Param("id", ParseUUIDPipe) id: string,
+    @CurrentUser() admin: AuthenticatedUser,
+  ): Promise<ContractDto> {
+    await this.tracking.voidContract(id, admin.id);
+    return this.contracts.getOne(id);
   }
 
   /** `PUT /contracts/:id`: replaces every input of a draft. `400` bad inputs or unknown company; `404` unknown id or not a draft. */

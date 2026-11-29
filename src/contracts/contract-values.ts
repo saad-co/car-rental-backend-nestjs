@@ -1,4 +1,5 @@
 import { formatCents } from "../common/money.js";
+import { withoutVehicleYear } from "../common/vehicle-text.js";
 import { contractNumbers } from "./contract-math.js";
 import type { ContractValues } from "./contract-template.js";
 import { ContractSchedule, type Contract } from "./contract.entity.js";
@@ -112,7 +113,8 @@ export function buildContractValues(
     DATE_OF_BIRTH: formatNumericDate(contract.dateOfBirth ?? ""),
     LESSEE_EMAIL: driver.email,
     LESSEE_PHONE: formatPhone(driver.phone),
-    VEHICLE_MODEL: contract.vehicleModel ?? "",
+    // D119: the model year is never printed on the contract.
+    VEHICLE_MODEL: withoutVehicleYear(contract.vehicleModel ?? ""),
     VEHICLE_VIN: contract.vehicleVin ?? "",
     VEHICLE_PLATE: contract.vehiclePlate ?? "",
     VEHICLE_PLATE_STATE: contract.vehiclePlateState ?? "",

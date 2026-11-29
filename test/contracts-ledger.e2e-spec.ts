@@ -59,6 +59,11 @@ class FakeFirma implements FirmaClient {
     return Promise.resolve({ body: PDF, contentType: "application/pdf" });
   }
 
+  // Voiding is covered in contracts-correction.e2e-spec (D120).
+  cancel(): Promise<void> {
+    return Promise.reject(new Error("not used for the ledger"));
+  }
+
   setSigned(id: string, endedAt: Date) {
     this.states.set(id, {
       id,
@@ -924,17 +929,17 @@ describe("Contract charges on the ledger and rent billing (Module 2 step 5, D83,
   });
 
   describe("the same start date twice", () => {
-    it("posts the first rent once (the key is the due date)", async () => {
+    it("refuses to send a second contract starting on a day already charged, so nothing is posted twice (D120)", async () => {
       await signed();
-      await signed(
-        { totalRateCents: 45_000 },
-        new Date("2026-10-23T15:00:00Z"),
+
+      await expect(sent({ totalRateCents: 45_000 }, driverId)).rejects.toThrow(
+        /already charged/,
       );
 
       expect(await rentDays()).toEqual(["2026-10-13"]);
       expect(
         (await entries()).filter((e) => e.kind === "contract_charge"),
-      ).toHaveLength(2);
+      ).toHaveLength(1);
     });
   });
 });

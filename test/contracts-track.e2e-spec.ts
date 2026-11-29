@@ -86,6 +86,11 @@ class FakeFirma implements FirmaClient {
     return file instanceof Error ? Promise.reject(file) : Promise.resolve(file);
   }
 
+  // Voiding is covered in contracts-correction.e2e-spec (D120).
+  cancel(): Promise<void> {
+    return Promise.reject(new Error("not used for tracking"));
+  }
+
   /** Sets what firma says about a request. */
   set(id: string, state: Partial<FirmaRequestState>) {
     this.states.set(id, {
@@ -844,7 +849,8 @@ describe("Track and file a signed contract (Module 2 step 4, D75, test database)
     });
 
     it("does nothing for a contract that is not signed or is already saved", async () => {
-      const { id: waiting } = await sentContract();
+      // Another driver: a driver has one contract waiting at a time (D120).
+      const { id: waiting } = await sentContract(await newDriver(2));
       await expect(tracking.saveDocumentsSoon(waiting, [1])).resolves.toBe(
         "skipped",
       );

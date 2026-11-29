@@ -64,6 +64,19 @@ describe("formatting", () => {
 describe("buildContractValues", () => {
   const values = buildContractValues(contract(), company, driver);
 
+  it("never prints the vehicle's model year (D119), whether it leads or ends the typed text", () => {
+    for (const typed of [
+      "2015 Toyota Prius Hybrid",
+      "Toyota Prius Hybrid 2015",
+      "Toyota Prius Hybrid",
+    ]) {
+      expect(
+        buildContractValues(contract({ vehicleModel: typed }), company, driver)
+          .VEHICLE_MODEL,
+      ).toBe("Toyota Prius Hybrid");
+    }
+  });
+
   it("gives the Ashwood sample's rate lines for a $409 total", () => {
     expect(values).toMatchObject({
       TOTAL_RATE: "$409.00",

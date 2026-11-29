@@ -33,6 +33,7 @@ import {
   InspectionStatus,
   InspectionType,
 } from "./inspection.entity.js";
+import { withoutVehicleYear } from "../common/vehicle-text.js";
 import { buildZip, type ZipEntry } from "./zip-writer.js";
 
 /** A finished export, ready to send: the file name to save it under and its bytes. */
@@ -233,7 +234,7 @@ export class InspectionExportService {
           ? `${driver.firstName} ${driver.lastName}`
           : "Unknown driver",
         vehicle: [
-          inspection.vehicleModel,
+          withoutVehicleYear(inspection.vehicleModel),
           inspection.vehiclePlate,
           inspection.vehicleVin ? `VIN ${inspection.vehicleVin}` : null,
         ]
@@ -298,9 +299,7 @@ export class InspectionExportService {
   }
 
   /** The inspection, its photos in viewing order (`sortPhotos`), and how many shots are required. */
-  private async load(
-    id: string,
-  ): Promise<{
+  private async load(id: string): Promise<{
     inspection: Inspection;
     rows: PhotoRow[];
     requiredShots: number;

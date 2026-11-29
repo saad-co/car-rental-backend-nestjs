@@ -1392,3 +1392,36 @@ demo, and the data we hold about drivers' identity stays as small and as quiet a
 | Choose stated or licence address for the contract | Abulkalam, 2026-11-26 (a driver may live outside the state of the licence) | confirmed |
 | The choice is not stored, only the address text | Abulkalam, 2026-11-26 | confirmed |
 | Separate messages for a quota or limit, a busy AI and other failures | Abulkalam, 2026-11-26 (so the client can add credits to the Gemini key) | confirmed |
+
+### D119 — 2026-11-26 — The vehicle's model year is never shown (Abulkalam, from the client; B150)
+- **Why:** drivers who saw "2012", "2016" next to a car complained that they were being given old cars. The year is hidden everywhere a driver (or anyone) can see the vehicle.
+- **Two parts.** (1) **The source:** the fleet list (`fleet-vehicles.ts`, 42 vehicles from the masterlist) no longer has the year in any model text ("Toyota Prius Hybrid III"); colour, plate and VIN still tell the cars apart in the Vehicle dropdown. (2) **Every output:** `withoutVehicleYear` (`src/common/vehicle-text.ts`) removes a standalone 1900-2099 at the start or the end of the model text. It is applied where the text leaves the system: the contract PDF and firma values (`VEHICLE_MODEL`), the contract API (`toDto`, so the draft's Model box never shows one), the inspection link text to the driver, the capture page, the staff inspection views, the ZIP and PDF report, the vehicle taken from the signed contract, and the daily-operations vehicle label. Typed text with a year ("Toyota Camry 2023") is cleaned the same way.
+- **Nothing in the database is rewritten (no migration).** Stored text keeps whatever was typed, so rows made before this change are cleaned on the way out too, and the record of a sent contract (`sent_values`) is untouched. **A contract already signed still shows the year in its signed PDF**: that file cannot change. Only new contracts and everything shown from now on are clean.
+- **Limits of the rule:** only a standalone year at either end is removed ("Silverado 2500", "F-150" and "Civic 1.8" stay); a year in the middle of a text stays. Built from the client's complaint only: no validation that refuses a year on save.
+- **Sources:**
+
+| Field or step | Source | Status |
+|---|---|---|
+| Remove the vehicle year from vehicle details and everywhere it is used | Abulkalam, 2026-11-26 (customers complain about old cars) | confirmed |
+| Applied on output, nothing rewritten in the database | Our choice (keeps signed records; no migration) | to confirm at review |
+
+### D120 — 2026-11-30 — Contract correction flow: Void, New contract, Previous contracts (Abulkalam; client's section 6; B153, B96 item 1)
+- **Why:** a contract could not be fixed once sent (read-only; a cancel only by hand in firma's dashboard) and the driver page showed only the latest one. The owner needs to correct mistakes and to send a new contract (rent revision, renewal) without touching a signed record. Within the agreed contract scope; the rest of the client's 2026-11-28 revisions spec is out of scope.
+- **A signed contract is never edited.** A correction is a new contract (plus, for money already posted, the ledger edit of D94).
+- **Void** (`POST /contracts/:id/void`, `ContractTrackingService.voidContract`): only a `sent` or `viewed` contract. Calls firma's `POST /signing-requests/:id/cancel` (`reason` "Voided by GonzoCar staff", `notify_signers: true`: firma tells the driver, the link stops working), then reads the result back with `refreshFromFirma`, so the status still comes only from firma (`cancelled`). firma refusing (4xx, e.g. signed meanwhile) → re-read, 409 with the real status; no answer → 502, nothing changes. Audit line `contract.void`.
+- **New contract** (`POST /contracts/:id/new-draft`, `ContractsService.newDraftFrom`): a draft copied from any non-draft contract (company, vehicle, driver details, schedule, rate, term, recurring charges). After a **signed** contract: every one-time charge (deposit included) starts at **$0** (Abulkalam, 2026-11-30: the PDF prints $0; nothing is posted at signing but the first rent) and the start date is the first day not yet charged, keeping a weekly contract's weekday (`copyStartDate`). After a voided, declined or expired one: everything copied as it was (a correction); the start date moves only if that day is already charged.
+- **Rules (client, section 6):** (1) **one pending contract per driver** (draft, sent or viewed): `createDraft` and `newDraftFrom` lock the driver row and refuse (409 "Void it first"); `sendForSigning` also refuses when another is out (old data). (2) **Never on a day already charged:** `sendForSigning` refuses a start date on or before the last posted rent (400); a driver with no rent posted keeps the old behaviour. (3) **Old terms continue until signed:** no code, `rentSchedule` switches on the start date and posted days keep their rate. (4) **The newest signed contract replaces any hand-set rent:** at signing, the driver's `driver_recurring_charges` rows with `first_due_date >= startDate` are deleted in the signing transaction (audit line `recurring_charge.replaced_by_contract`, system actor); earlier ones stay and are taken over on the start date. (5) Paper-contract drivers: no change (their uploaded file stays, D90).
+- **Previous contracts** (`GET /drivers/:driverId/contracts`, paginated, newest first): on the driver page's Contract card, every contract but the current one with status, date, rate, start date and the signed PDF / certificate links; staff only.
+- **Frontend:** `ContractCorrectionButtons` (Void with a danger confirm, then a new draft opens; New contract) on the Contract card and the contract page; `PreviousContracts`; `contractActions` decides the buttons. The contract page remounts its form when a new draft replaces the current contract.
+- **Shared code:** `lastPostedRentDay` (`src/contracts/last-rent.ts`) now used by D101 too; `contract-correction.ts` holds the pure rules. `FirmaClient.cancel` added (HTTP client and all fakes).
+- **Sources:**
+
+| Field or step | Source | Status |
+|---|---|---|
+| Void an unsigned contract from our app; one pending contract per driver | Client, revisions spec 2026-11-28 section 6 ("Void button ... Only one pending contract per driver") | client-confirmed |
+| New contract: no one-time charges by default, deposit never charged again | Client, section 6 | client-confirmed |
+| Deposit printed as $0 on a new contract after a signed one | Abulkalam, 2026-11-30 | confirmed |
+| Never start on a day already charged; old terms continue until signed | Client, section 6 | client-confirmed |
+| Newest signed contract replaces any hand-set rate | Client, section 6 | client-confirmed |
+| Previous contracts list, staff only; paper contracts kept as previous | Client, section 6 | client-confirmed |
+| New draft pre-filled from the last contract; start date = first day not charged | Our addition (saves retyping; follows the "never on a charged day" rule) | to confirm at review |

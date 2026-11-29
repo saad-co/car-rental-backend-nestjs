@@ -4,6 +4,25 @@ Newest entry at the top. One dated entry per task: what changed, where, how veri
 
 ---
 
+### 2026-11-30 — Contract correction flow: Void, New contract, Previous contracts (D120, B153, B96 item 1)
+- **Built on `dev` in the main checkouts, NOT committed, NOT pushed** (all revisions go together). No migration. Plan: `C:\Users\DELL\.claude\plans\velvet-wibbling-stearns.md`.
+- **Backend:** `FirmaClient.cancel` (HTTP `POST /signing-requests/:id/cancel`, shared `requestJson`); `ContractTrackingService.voidContract` (`POST /contracts/:id/void`, audit `contract.void`); `ContractsService.newDraftFrom` (`POST /contracts/:id/new-draft`), `listForDriver` (`GET /drivers/:driverId/contracts`), `getOne`; one pending contract per driver (driver row lock in `createDraft` / `newDraftFrom`, check in `sendForSigning`); start date never on a charged day (send); hand-set rents from the start date replaced at signing (audit `recurring_charge.replaced_by_contract`). New `contract-correction.ts` (+ spec), `last-rent.ts` (D101 uses it too). `openapi.json` re-exported.
+- **Frontend:** `ContractCorrectionButtons` (Void + confirm, New contract) on the Contract card and the contract page, `PreviousContracts` list, `contractActions` (+ test), hooks `useVoidContract` / `useNewDraftFrom` / `useDriverContracts`; the contract page remounts on a new draft. Client regenerated.
+- **Tests changed on purpose (new rules):** `contracts-send` (a new draft while one is out is refused), `contracts-ledger` (a second contract on a charged day is refused), `contracts-track` (waiting contract on its own driver).
+- **Verified:** backend unit 559, e2e 945 (12 new in `contracts-correction.e2e-spec.ts`), lint, build, `migration:run:prod` (it also brought the local `car_rental_db` up 14 migrations); frontend 108 tests, typecheck, lint. **Browser (local, `backend-safe`, firma key from local `.env`):** Delete Test1's sent contract → Void → **real firma cancel** (log: sent -> cancelled, voided by admin) → a new draft opened as an exact copy → driver page shows the draft and "Previous contracts: Cancelled"; a made-up signed contract on Dummy Tester → New contract → rate, vehicle, address kept, deposit and fees empty ($0), start 2026-12-01 (next Tuesday); no console errors. Test drafts and the made-up signed contract were deleted afterwards (Delete Test1 keeps its cancelled contract).
+- **Not done:** a void on staging; commit, push, deploy.
+
+---
+
+### 2026-11-26 — Hide the vehicle's model year (D119, B150)
+- **Built on `dev` in the main checkouts, NOT committed, NOT pushed** (Abulkalam: push all revisions together at the end). No migration.
+- **Backend:** the 42 fleet vehicles lost their year (`fleet-vehicles.ts`); `withoutVehicleYear` (`src/common/vehicle-text.ts`) strips a standalone year at either end of the model text, applied to the contract PDF/firma value, the contract API, the inspection link text, capture page, staff inspection views, ZIP and PDF report, the vehicle from the signed contract, and the daily-operations label. Nothing in the database is rewritten; signed PDFs keep their year. New specs: `vehicle-text.spec.ts`, `fleet-vehicles.spec.ts`, a case in `contract-values.spec.ts`; 9 e2e expectations updated (`contracts`, `inspections-staff`, `inspection-capture`: the outputs no longer carry the year).
+- **Frontend:** the typed-vehicle placeholder is "Toyota Camry".
+- **Verified:** backend unit 549, e2e 932, lint (no errors), build; frontend 105 tests, typecheck, lint. Local Postgres needed Docker Desktop restarted (it crashed once; `wsl --shutdown` and relaunch fixed it).
+- **Not done:** browser look at the Vehicle dropdown; commit, push and deploy.
+
+---
+
 ### 2026-11-26 — Contract address: stated or licence; clear AI limit messages (D118, B149)
 - **Pushed to `dev` 2026-11-26** (Abulkalam: "push to the branch deployed on Railway, no PRs", built in the main checkouts on `dev`, no worktrees). **Not deployed.** No migration.
 - **Backend:** `LicenceReaderService.ask` answers 429 (Gemini limit or quota: "add credits to the Gemini API key"), 503 (AI busy) or the old 502; 2 tests added to `licence-reader.service.spec.ts`.

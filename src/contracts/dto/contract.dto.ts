@@ -248,7 +248,7 @@ export class LicenceFullDetailsDto {
 
 /** One of the business's vehicles (B120): picking it fills the contract's vehicle boxes. Empty text when unknown. */
 export class FleetVehicleDto {
-  /** Year, make and model, e.g. "2015 Toyota Prius Hybrid". */
+  /** Make and model without the model year, e.g. "Toyota Prius Hybrid" (D119). */
   model: string;
   /** Shown in the list to tell cars apart; not part of the contract (it has no colour). */
   color: string;
@@ -329,6 +329,15 @@ export class ContractDto extends ContractInputDto {
   notPostedAutomatically: string[];
   createdAt: Date;
   updatedAt: Date;
+}
+
+/** Response of `GET /drivers/:driverId/contracts`: a driver's contracts, newest first (D120). */
+export class ContractListDto {
+  items: ContractDto[];
+  /** Number of the driver's contracts, across all pages. */
+  total: number;
+  page: number;
+  limit: number;
 }
 
 /** Response of `GET /contracts/:id/documents`: short-lived links, minted for this request. */

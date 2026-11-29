@@ -380,3 +380,66 @@ describe("FirmaHttpClient.download", () => {
     expect((error as FirmaError).status).toBe(403);
   });
 });
+
+describe("FirmaHttpClient.cancel (D120)", () => {
+  it("posts the reason and asks firma to tell the signer, with the key alone in Authorization", async () => {
+    let seen: { url: string; init: RequestInit } | undefined;
+    const client = new FirmaHttpClient({
+      apiKey: "secret-key",
+      fetchImpl: (url, init) => {
+        seen = { url: href(url), init: init as RequestInit };
+        return respond(200, { id: "req 1", status: { cancelled: true } })(
+          url,
+          init,
+        );
+      },
+    });
+
+    await expect(client.cancel("req 1", "Voided by staff")).resolves.toBe(
+      undefined,
+    );
+
+    expect(seen?.url).toBe(
+      "https://api.firma.dev/functions/v1/signing-request-api/signing-requests/req%201/cancel",
+    );
+    expect(seen?.init.method).toBe("POST");
+    expect(seen?.init.headers).toEqual({
+      Authorization: "secret-key",
+      "Content-Type": "application/json",
+    });
+    expect(JSON.parse(seen?.init.body as string)).toEqual({
+      reason: "Voided by staff",
+      notify_signers: true,
+    });
+  });
+
+  it("turns firma's refusal (an already finished request) into a FirmaError with its status and without the key", async () => {
+    const client = new FirmaHttpClient({
+      apiKey: "secret-key",
+      fetchImpl: respond(409, { error: "Signing request already completed" }),
+    });
+    const error = await client.cancel("req-1", "Voided by staff").then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(FirmaError);
+    expect((error as FirmaError).status).toBe(409);
+    expect((error as FirmaError).message).toContain(
+      "Signing request already completed",
+    );
+    expect((error as FirmaError).message).not.toContain("secret-key");
+  });
+
+  it("says so when firma does not answer", async () => {
+    const client = new FirmaHttpClient({
+      apiKey: "secret-key",
+      fetchImpl: () => Promise.reject(new Error("socket hang up")),
+    });
+    const error = await client.cancel("req-1", "Voided by staff").then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(FirmaError);
+    expect((error as FirmaError).status).toBeNull();
+  });
+});

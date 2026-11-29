@@ -9,7 +9,9 @@ import {
   ServiceUnavailableException,
 } from "@nestjs/common";
 import { InjectDataSource, InjectRepository } from "@nestjs/typeorm";
-import { DataSource, EntityManager, Repository } from "typeorm";
+import { DataSource, EntityManager, In, Repository } from "typeorm";
+import { chicagoDate } from "../common/chicago-date.js";
+import { withoutVehicleYearOrNull } from "../common/vehicle-text.js";
 import { isUniqueViolation } from "../database/postgres-errors.js";
 import { Driver } from "../drivers/driver.entity.js";
 import {
@@ -20,6 +22,14 @@ import {
 import type { FileStorage } from "../sms/storage/file-storage.js";
 import { FILE_STORAGE } from "../sms/storage/file-storage.module.js";
 import { ContractCompany } from "./contract-company.entity.js";
+import {
+  copyOneTimeCharges,
+  copyStartDate,
+  PENDING_STATUSES,
+  startAlreadyCharged,
+  VOIDABLE_STATUSES,
+} from "./contract-correction.js";
+import { lastPostedRentDay } from "./last-rent.js";
 import { notPostedAutomatically } from "./contract-ledger.js";
 import { contractNumbers, type ContractMathInput } from "./contract-math.js";
 import { LicenceError, placeLicence } from "./contract-licence.js";
@@ -40,6 +50,7 @@ import {
   ContractCompanyDto,
   ContractDto,
   ContractInputDto,
+  ContractListDto,
   ContractNumbersDto,
   ContractNumbersInputDto,
 } from "./dto/contract.dto.js";
@@ -134,17 +145,67 @@ export class ContractsService {
     input: ContractInputDto,
     adminId: string,
   ): Promise<ContractDto> {
-    await this.assertDriverExists(driverId);
     await this.assertCompanyExists(input.companyId);
     try {
-      const saved = await this.contracts.save(
-        this.contracts.create({
-          ...this.inputColumns(input),
-          driverId,
-          status: ContractStatus.draft,
-          createdById: adminId,
-          updatedById: adminId,
-        }),
+      const saved = await this.dataSource.transaction(async (manager) => {
+        await this.lockDriverWithoutPending(manager, driverId);
+        return manager.save(
+          manager.create(Contract, {
+            ...this.inputColumns(input),
+            driverId,
+            status: ContractStatus.draft,
+            createdById: adminId,
+            updatedById: adminId,
+          }),
+        );
+      });
+      return this.toDto(saved);
+    } catch (error) {
+      if (isUniqueViolation(error, "contracts_one_draft_per_driver")) {
+        throw new ConflictException(
+          "This driver already has a contract draft. Open it instead.",
+        );
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * A new draft copied from one of the driver's contracts (D120): "New contract" after a signed one (rent revision,
+   * correction, renewal) or after a voided, declined or expired one. Everything typed is copied (company, vehicle, driver
+   * details, schedule, rate, term, recurring charges); the start date and the one-time charges follow `copyStartDate` and
+   * `copyOneTimeCharges` (after a signed contract: the first billable day, and every one-time charge at 0).
+   * @throws NotFoundException no contract with this id.
+   * @throws ConflictException the contract is a draft itself, or the driver already has a pending contract.
+   */
+  async newDraftFrom(
+    id: string,
+    adminId: string,
+    now: Date = new Date(),
+  ): Promise<ContractDto> {
+    const source = await this.contracts.findOneBy({ id });
+    if (!source) throw new NotFoundException("Contract not found.");
+    if (source.status === ContractStatus.draft) {
+      throw new ConflictException("This contract is a draft: open it instead.");
+    }
+    try {
+      const saved = await this.dataSource.transaction(async (manager) => {
+        await this.lockDriverWithoutPending(manager, source.driverId);
+        const last = await lastPostedRentDay(manager, source.driverId);
+        return manager.save(
+          manager.create(Contract, {
+            ...this.inputColumns(source),
+            ...copyOneTimeCharges(source),
+            startDate: copyStartDate(source, chicagoDate(now), last),
+            driverId: source.driverId,
+            status: ContractStatus.draft,
+            createdById: adminId,
+            updatedById: adminId,
+          }),
+        );
+      });
+      this.logger.log(
+        `Admin ${adminId} started draft ${saved.id} from contract ${id} (${source.status}).`,
       );
       return this.toDto(saved);
     } catch (error) {
@@ -155,6 +216,36 @@ export class ContractsService {
       }
       throw error;
     }
+  }
+
+  /**
+   * One contract, whatever its status.
+   * @throws NotFoundException no contract with this id.
+   */
+  async getOne(id: string): Promise<ContractDto> {
+    const row = await this.contracts.findOneBy({ id });
+    if (!row) throw new NotFoundException("Contract not found.");
+    return this.toDto(row);
+  }
+
+  /**
+   * Every contract of a driver, newest first, a page at a time (D120: the "Previous contracts" list). Contracts are
+   * never deleted once sent, so the list is the driver's whole contract history.
+   * @throws NotFoundException no driver with this id.
+   */
+  async listForDriver(
+    driverId: string,
+    page: number,
+    limit: number,
+  ): Promise<ContractListDto> {
+    await this.assertDriverExists(driverId);
+    const [rows, total] = await this.contracts.findAndCount({
+      where: { driverId },
+      order: { createdAt: "DESC", id: "DESC" },
+      skip: (page - 1) * limit,
+      take: limit,
+    });
+    return { items: rows.map((row) => this.toDto(row)), total, page, limit };
   }
 
   /**
@@ -211,6 +302,24 @@ export class ContractsService {
       if (contract.status !== ContractStatus.draft) {
         throw new ConflictException(
           "This contract has already been sent for signing.",
+        );
+      }
+      // D120 rule 1: one contract waiting per driver. New drafts are already refused while one is out; this guards data
+      // made before that rule.
+      const waiting = await manager.existsBy(Contract, {
+        driverId: contract.driverId,
+        status: In(VOIDABLE_STATUSES as ContractStatus[]),
+      });
+      if (waiting) {
+        throw new ConflictException(
+          "This driver already has a contract waiting for signature. Void it first.",
+        );
+      }
+      // D120 rule 2: never start on a day already charged; the old terms keep billing until the new contract is signed.
+      const last = await lastPostedRentDay(manager, contract.driverId);
+      if (startAlreadyCharged(contract.startDate, last)) {
+        throw new BadRequestException(
+          `The rent up to ${last} is already charged. Choose a start date after ${last}.`,
         );
       }
       const company = contract.companyId
@@ -333,6 +442,40 @@ export class ContractsService {
     return draft;
   }
 
+  /**
+   * Locks the driver's row for the rest of the transaction and refuses when the driver already has a pending contract (a
+   * draft, or one sent and not finished; D120 rule 1). The lock makes two new drafts at the same moment wait for each other;
+   * the draft index stays as the database's own safety net.
+   * @throws NotFoundException no driver with this id.
+   * @throws ConflictException a pending contract exists.
+   */
+  private async lockDriverWithoutPending(
+    manager: EntityManager,
+    driverId: string,
+  ): Promise<void> {
+    const driver = await manager.findOne(Driver, {
+      where: { id: driverId },
+      lock: { mode: "pessimistic_write" },
+    });
+    if (!driver) throw new NotFoundException("Driver not found.");
+    const pending = await manager.findOne(Contract, {
+      where: {
+        driverId,
+        status: In(PENDING_STATUSES as ContractStatus[]),
+      },
+    });
+    if (pending?.status === ContractStatus.draft) {
+      throw new ConflictException(
+        "This driver already has a contract draft. Open it instead.",
+      );
+    }
+    if (pending) {
+      throw new ConflictException(
+        "This driver already has a contract waiting for signature. Void it first.",
+      );
+    }
+  }
+
   private async assertDriverExists(driverId: string): Promise<void> {
     const exists = await this.drivers.existsBy({ id: driverId });
     if (!exists) throw new NotFoundException("Driver not found.");
@@ -383,6 +526,8 @@ export class ContractsService {
     const inputs = this.inputColumns(row);
     return {
       ...inputs,
+      // D119: the model year is never shown, even on a draft saved with one.
+      vehicleModel: withoutVehicleYearOrNull(inputs.vehicleModel),
       id: row.id,
       driverId: row.driverId,
       status: row.status,

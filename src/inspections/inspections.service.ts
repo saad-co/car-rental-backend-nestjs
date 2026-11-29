@@ -48,6 +48,7 @@ import {
   isOpen,
   needsAttention,
 } from "./inspection-status.js";
+import { withoutVehicleYear } from "../common/vehicle-text.js";
 import { hashToken, newToken } from "./inspection-token.js";
 import { DAMAGE_SHOT_ID, InspectionPhoto } from "./inspection-photo.entity.js";
 import { photoFileStem, sortPhotos } from "./inspection-photo-order.js";
@@ -320,7 +321,8 @@ export class InspectionsService {
       type: inspection.type,
       language: driver.preferredLanguage,
       firstName: driver.firstName,
-      vehicle: inspection.vehicleModel,
+      // D119: the text to the driver never names the model year (also for inspections created before).
+      vehicle: withoutVehicleYear(inspection.vehicleModel),
       plate: inspection.vehiclePlate,
       link,
     });
@@ -646,7 +648,7 @@ export class InspectionsService {
     const contract = await this.latestSignedContract(manager, driverId);
     return contract?.vehicleModel
       ? {
-          model: contract.vehicleModel,
+          model: withoutVehicleYear(contract.vehicleModel),
           vin: contract.vehicleVin,
           plate: contract.vehiclePlate,
         }
@@ -683,7 +685,7 @@ export class InspectionsService {
       }
       return {
         contractId: contract.id,
-        model: contract.vehicleModel,
+        model: withoutVehicleYear(contract.vehicleModel),
         vin: contract.vehicleVin,
         plate: contract.vehiclePlate,
       };
@@ -765,7 +767,7 @@ export class InspectionsService {
       driverId: inspection.driverId,
       contractId: inspection.contractId,
       vehicle: {
-        model: inspection.vehicleModel,
+        model: withoutVehicleYear(inspection.vehicleModel),
         vin: inspection.vehicleVin,
         plate: inspection.vehiclePlate,
       },

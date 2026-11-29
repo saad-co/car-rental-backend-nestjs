@@ -192,12 +192,48 @@ export class FirmaHttpClient implements FirmaClient {
     };
   }
 
+  /**
+   * Cancels a signing request that is not finished (D120: "Void"). firma's `POST /signing-requests/:id/cancel` takes a
+   * reason and whether to tell the signer; the driver is told, and the signing link stops working. A request that is
+   * already finished or cancelled is refused by firma (a `FirmaError` with its status): the caller then reads the real
+   * status with `getSigningRequest`.
+   */
+  async cancel(
+    id: string,
+    reason: string,
+    options: FirmaLookupOptions = {},
+  ): Promise<void> {
+    await this.requestJson(
+      "POST",
+      `${REQUESTS_URL}/${encodeURIComponent(id)}/cancel`,
+      options.timeoutMs ?? this.options.timeoutMs ?? 20_000,
+      { reason, notify_signers: true },
+    );
+  }
+
   /** One authorised GET on firma's API; its JSON answer, or a `FirmaError` carrying firma's own reason. */
-  private async getJson(url: string, timeoutMs: number): Promise<unknown> {
+  private getJson(url: string, timeoutMs: number): Promise<unknown> {
+    return this.requestJson("GET", url, timeoutMs);
+  }
+
+  /** One authorised request on firma's API, with a JSON body when given; its JSON answer, or a `FirmaError`. */
+  private async requestJson(
+    method: "GET" | "POST",
+    url: string,
+    timeoutMs: number,
+    body?: Record<string, unknown>,
+  ): Promise<unknown> {
     const doFetch = this.options.fetchImpl ?? fetch;
     const response = await doFetch(url, {
-      method: "GET",
-      headers: { Authorization: this.options.apiKey },
+      method,
+      headers:
+        body === undefined
+          ? { Authorization: this.options.apiKey }
+          : {
+              Authorization: this.options.apiKey,
+              "Content-Type": "application/json",
+            },
+      body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(timeoutMs),
     }).catch((error: unknown) => {
       throw new FirmaError(

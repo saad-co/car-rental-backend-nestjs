@@ -44,6 +44,7 @@ import {
 import { InspectionShotAnswer } from "./inspection-shot-answer.entity.js";
 import { InspectionShot } from "./inspection-shot.entity.js";
 import { linkWorks } from "./inspection-status.js";
+import { withoutVehicleYear } from "../common/vehicle-text.js";
 import { hashToken, looksLikeToken } from "./inspection-token.js";
 import {
   Inspection,
@@ -123,7 +124,7 @@ export class InspectionCaptureService {
       type: inspection.type,
       language: driver.preferredLanguage,
       vehicle: {
-        model: inspection.vehicleModel,
+        model: withoutVehicleYear(inspection.vehicleModel),
         plate: inspection.vehiclePlate,
         vinLast4: inspection.vehicleVin
           ? inspection.vehicleVin.trim().slice(-4)

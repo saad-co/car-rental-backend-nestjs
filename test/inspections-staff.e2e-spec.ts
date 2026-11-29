@@ -182,7 +182,7 @@ describe("vehicle inspections, staff side (Module 3 step 2, test database)", () 
         driverId,
         contractId: null,
         vehicle: {
-          model: "2021 Toyota Camry",
+          model: "Toyota Camry",
           plate: "AB 12345",
           vin: "4T1B11HK5KU123456",
         },
@@ -220,7 +220,7 @@ describe("vehicle inspections, staff side (Module 3 step 2, test database)", () 
       );
       expect(made.contractId).toBe(contractId);
       expect(made.vehicle).toEqual({
-        model: "2022 Honda Accord",
+        model: "Honda Accord",
         plate: "CD 98765",
         vin: "1HGCV1F30MA000111",
       });
@@ -235,7 +235,7 @@ describe("vehicle inspections, staff side (Module 3 step 2, test database)", () 
       );
       await db.query(`UPDATE contracts SET vehicle_model = 'Something else'`);
       expect((await service.findOne(made.id)).vehicle.model).toBe(
-        "2022 Honda Accord",
+        "Honda Accord",
       );
     });
 
@@ -413,7 +413,7 @@ describe("vehicle inspections, staff side (Module 3 step 2, test database)", () 
       const [text] = await texts();
       expect(text.mode).toBe("dry_run");
       expect(text.body).toBe(
-        `GonzoCar: Hi Maria, before you drive the 2021 Toyota Camry (AB 12345), please complete your vehicle check-in photos here: ${sent.link} It takes about 5 minutes. Link expires in 72 hours.`,
+        `GonzoCar: Hi Maria, before you drive the Toyota Camry (AB 12345), please complete your vehicle check-in photos here: ${sent.link} It takes about 5 minutes. Link expires in 72 hours.`,
       );
       expect(quo.sent).toEqual([]); // dry run: Quo is never called
       expect(await events(made.id)).toEqual([
@@ -429,7 +429,7 @@ describe("vehicle inspections, staff side (Module 3 step 2, test database)", () 
       await service.send(made.id, adminId);
       const [text] = await texts();
       expect(text.body).toContain(
-        "today is your return day for the 2021 Toyota Camry (AB 12345)",
+        "today is your return day for the Toyota Camry (AB 12345)",
       );
     });
 
@@ -442,7 +442,7 @@ describe("vehicle inspections, staff side (Module 3 step 2, test database)", () 
       await service.send(made.id, adminId);
       const [text] = await texts();
       expect(text.body).toContain(
-        "Hola Maria, antes de manejar el 2021 Toyota Camry (AB 12345)",
+        "Hola Maria, antes de manejar el Toyota Camry (AB 12345)",
       );
     });
 
@@ -733,7 +733,7 @@ describe("vehicle inspections, staff side (Module 3 step 2, test database)", () 
         status: "submitted",
       });
       expect(list.contractVehicle).toEqual({
-        model: "2022 Honda Accord",
+        model: "Honda Accord",
         plate: "CD 98765",
         vin: "1HGCV1F30MA000111",
       });

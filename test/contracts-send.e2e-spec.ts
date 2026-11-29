@@ -54,6 +54,11 @@ class FakeFirma implements FirmaClient {
   download(): Promise<FirmaDownload> {
     return Promise.reject(new Error("not used while sending"));
   }
+
+  // Voiding is covered in contracts-correction.e2e-spec (D120).
+  cancel(): Promise<void> {
+    return Promise.reject(new Error("not used while sending"));
+  }
 }
 
 /** Our bucket in memory. */
@@ -694,9 +699,23 @@ describe("Send a contract for signing (Module 2 step 3, D74, test database)", ()
       expect(current?.numbers.amountDueAtPickupCents).toBe(60_900);
     });
 
-    it("gives way to a new draft: the draft is the current contract while it exists", async () => {
+    it("refuses a new draft while it waits for signature (D120)", async () => {
       const sentId = await newDraft();
       await contracts.sendForSigning(sentId, admin);
+
+      await expect(
+        contracts.createDraft(driverId, completeBody(), admin),
+      ).rejects.toThrow(/Void it first/);
+    });
+
+    it("gives way to a new draft once it has ended: the draft is the current contract while it exists", async () => {
+      const sentId = await newDraft();
+      await contracts.sendForSigning(sentId, admin);
+      // Ended at firma (voided, declined or expired), as tracking records it.
+      await db.query(
+        `UPDATE contracts SET status = 'cancelled' WHERE id = $1`,
+        [sentId],
+      );
 
       const draft = await contracts.createDraft(
         driverId,

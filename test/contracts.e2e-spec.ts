@@ -334,7 +334,11 @@ describe("Contract drafts (Module 2 steps 1 and 2, D71, test database)", () => {
       );
       const read = (await contracts.getCurrent(driverId)) as ContractDto;
       for (const draft of [saved, read]) {
-        expect(draft).toMatchObject(details(company.id));
+        // D119: the typed "Toyota Camry 2023" comes back without the model year.
+        expect(draft).toMatchObject({
+          ...details(company.id),
+          vehicleModel: "Toyota Camry",
+        });
         expect(typeof draft.purchaseOptionCents).toBe("number");
         expect(draft.dateOfBirth).toBe("1990-05-17");
       }

@@ -1,6 +1,15 @@
-import { Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
+import {
+  BadGatewayException,
+  ConflictException,
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+  ServiceUnavailableException,
+} from "@nestjs/common";
 import { InjectDataSource } from "@nestjs/typeorm";
-import { DataSource } from "typeorm";
+import { DataSource, type EntityManager } from "typeorm";
+import { recordAudit } from "../audit/record-audit.js";
 import { DriversService } from "../drivers/drivers.service.js";
 import {
   FIRMA_CLIENT,
@@ -14,7 +23,11 @@ import {
 } from "../sms/storage/file-storage.js";
 import { FILE_STORAGE } from "../sms/storage/file-storage.module.js";
 import { LedgerService } from "../ledger/ledger.service.js";
+import { VOIDABLE_STATUSES } from "./contract-correction.js";
 import { pickupEntries } from "./contract-ledger.js";
+
+/** The reason firma records (and tells the driver) when staff void a contract (D120). */
+export const VOID_REASON = "Voided by GonzoCar staff";
 import { isEndState, nextContractStatus } from "./contract-status.js";
 import { Contract, ContractStatus } from "./contract.entity.js";
 import { ContractDocumentsDto } from "./dto/contract.dto.js";
@@ -51,6 +64,165 @@ export class ContractTrackingService {
     private readonly drivers: DriversService,
     private readonly ledger: LedgerService,
   ) {}
+
+  /**
+   * Voids a contract waiting for signature (D120): asks firma to cancel the signing request (the driver is told and the
+   * link stops working), then reads the result back through `refreshFromFirma`, so the status still comes only from firma.
+   * One audit line `contract.void` records who did it.
+   * @returns the contract's status afterwards (`cancelled`).
+   * @throws NotFoundException no contract with this id.
+   * @throws ConflictException it is not waiting for signature (a draft, signed, or already ended), also when it was signed
+   *   or ended at firma meanwhile.
+   * @throws ServiceUnavailableException no firma key is set.
+   * @throws BadGatewayException firma refused or did not answer; nothing changed.
+   */
+  async voidContract(
+    contractId: string,
+    adminId: string,
+  ): Promise<ContractStatus> {
+    const contract = await this.dataSource
+      .getRepository(Contract)
+      .findOneBy({ id: contractId });
+    if (!contract) throw new NotFoundException("Contract not found.");
+    if (
+      !VOIDABLE_STATUSES.includes(contract.status) ||
+      !contract.firmaSigningRequestId
+    ) {
+      throw new ConflictException(
+        `This contract is ${contract.status}: only a contract waiting for signature can be voided.`,
+      );
+    }
+    if (!this.firma) {
+      throw new ServiceUnavailableException(
+        "Signing is not set up (FIRMA_API_KEY).",
+      );
+    }
+    const firmaId = contract.firmaSigningRequestId;
+
+    try {
+      await this.firma.cancel(firmaId, VOID_REASON);
+    } catch (error) {
+      if (!(error instanceof FirmaError)) throw error;
+      this.logger.error(
+        `firma did not cancel request ${firmaId} (contract ${contractId}): ${error.message}`,
+      );
+      // firma refused (4xx): most likely the driver signed, or it ended, meanwhile. Say what it really is.
+      if (error.status !== null && error.status < 500) {
+        const now = await this.statusAfterRefusal(contractId);
+        if (now !== null && !VOIDABLE_STATUSES.includes(now)) {
+          throw new ConflictException(
+            `This contract is now ${now}: it can no longer be voided.`,
+          );
+        }
+      }
+      throw new BadGatewayException(error.message);
+    }
+
+    let status: ContractStatus;
+    try {
+      status = await this.refreshFromFirma(contractId);
+    } catch (error) {
+      if (error instanceof FirmaError) {
+        throw new BadGatewayException(
+          `firma cancelled the request, but reading it back failed (${error.message}). The status updates within 5 minutes.`,
+        );
+      }
+      throw error;
+    }
+    if (status !== ContractStatus.cancelled) {
+      if (!VOIDABLE_STATUSES.includes(status)) {
+        throw new ConflictException(
+          `This contract is now ${status}: it can no longer be voided.`,
+        );
+      }
+      throw new BadGatewayException(
+        "firma accepted the cancel but still shows the contract as waiting. The status updates within 5 minutes.",
+      );
+    }
+
+    await this.dataSource.transaction((manager) =>
+      recordAudit(manager, [
+        {
+          actorId: adminId,
+          action: "contract.void",
+          entityType: "contract",
+          entityId: contractId,
+          before: { status: contract.status },
+          after: {
+            status: ContractStatus.cancelled,
+            firmaSigningRequestId: firmaId,
+          },
+        },
+      ]),
+    );
+    this.logger.log(
+      `Contract ${contractId} (firma ${firmaId}) voided by admin ${adminId}.`,
+    );
+    return status;
+  }
+
+  /** After firma refused a cancel: the contract's status read again from firma, or null (logged) when that fails too. */
+  private async statusAfterRefusal(
+    contractId: string,
+  ): Promise<ContractStatus | null> {
+    try {
+      return await this.refreshFromFirma(contractId);
+    } catch (error) {
+      this.logger.error(
+        `Could not read contract ${contractId} back after firma refused the cancel: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+      return null;
+    }
+  }
+
+  /**
+   * The newest signed contract replaces any rent set by hand (D120 rule 5, client): the driver's hand-set rents starting on
+   * or after the contract's start date would otherwise take over from it (`rentSchedule` goes by start date). They are
+   * removed in the signing transaction and kept in one audit line. Earlier ones stay: the contract takes over from them on
+   * its start date by itself.
+   */
+  private async replaceHandSetRent(
+    manager: EntityManager,
+    contract: Contract,
+  ): Promise<void> {
+    const replaced = (await manager.query(
+      `SELECT id, schedule, amount_cents AS "amountCents", first_due_date::text AS "firstDueDate"
+       FROM driver_recurring_charges WHERE driver_id = $1 AND first_due_date >= $2
+       ORDER BY first_due_date`,
+      [contract.driverId, contract.startDate],
+    )) as {
+      id: string;
+      schedule: string;
+      amountCents: number;
+      firstDueDate: string;
+    }[];
+    if (replaced.length === 0) return;
+    await manager.query(
+      `DELETE FROM driver_recurring_charges WHERE id = ANY($1::uuid[])`,
+      [replaced.map((row) => row.id)],
+    );
+    await recordAudit(manager, [
+      {
+        actorId: null,
+        action: "recurring_charge.replaced_by_contract",
+        entityType: "driver",
+        entityId: contract.driverId,
+        before: {
+          replaced: replaced.map(({ schedule, amountCents, firstDueDate }) => ({
+            schedule,
+            amountCents,
+            firstDueDate,
+          })),
+        },
+        after: { contractId: contract.id, startDate: contract.startDate },
+      },
+    ]);
+    this.logger.log(
+      `Contract ${contract.id}: ${replaced.length} hand-set rent(s) of driver ${contract.driverId} replaced by the signed contract.`,
+    );
+  }
 
   /** The contract that belongs to a firma signing request, or null (the webhook may name a request that is not ours). */
   async findByFirmaId(firmaSigningRequestId: string): Promise<Contract | null> {
@@ -118,6 +290,7 @@ export class ContractTrackingService {
       await manager.update(Contract, contractId, changes);
       if (next === ContractStatus.signed) {
         await this.drivers.recordContractSigned(manager, locked.driverId, at);
+        await this.replaceHandSetRent(manager, locked);
         // The pickup charges (deposit, fees, first rent) go on the driver's ledger in the same transaction (D83): if
         // posting fails the contract stays `sent`: the error reaches the caller (the job logs it and tries again; the webhook
         // answers 500 so firma retries).

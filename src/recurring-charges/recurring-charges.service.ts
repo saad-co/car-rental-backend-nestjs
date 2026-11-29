@@ -13,6 +13,7 @@ import {
   firstRentDate,
 } from "../contracts/contract-ledger.js";
 import { ContractRentJob } from "../contracts/contract-rent.job.js";
+import { lastPostedRentDay } from "../contracts/last-rent.js";
 import type { ContractSchedule } from "../contracts/contract.entity.js";
 import { Driver } from "../drivers/driver.entity.js";
 import {
@@ -139,10 +140,7 @@ export class RecurringChargesService {
         );
       }
 
-      const [{ last }] = (await manager.query(
-        `SELECT max(effective_date)::text AS last FROM ledger_entries WHERE driver_id = $1 AND kind = 'rent'`,
-        [driverId],
-      )) as [{ last: string | null }];
+      const last = await lastPostedRentDay(manager, driverId);
       const firstDueDate = firstRentDate(
         dto.schedule,
         dto.startDate,

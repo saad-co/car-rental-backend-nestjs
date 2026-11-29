@@ -24,6 +24,7 @@ import {
   type Lateness,
   type OpenCharge,
 } from "./daily-ops.js";
+import { withoutVehicleYear } from "../common/vehicle-text.js";
 import {
   CollectionsDto,
   DailyOperationsDto,
@@ -454,7 +455,7 @@ export class DailyOperationsService {
 /** "Model (PLATE)", or whichever part the contract has; null when it names neither. */
 function vehicleLabel(contract: ContractRow | null): string | null {
   if (!contract) return null;
-  const model = contract.vehicleModel?.trim();
+  const model = withoutVehicleYear(contract.vehicleModel ?? "").trim();
   const plate = contract.vehiclePlate?.trim();
   if (model && plate) return `${model} (${plate})`;
   return model || plate || null;

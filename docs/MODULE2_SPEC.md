@@ -88,6 +88,10 @@ as a requirement; *our suggestion* = ours, to be shown to the client. "Sample co
 | Vehicle picked from the business's vehicle list (model, VIN, plate, plate state = fleet area) | Client's "Masterlist Copy for Delevoper.xlsx", 2026-11-02; plate state = fleet area is our reading | from a document |
 | Driver details (address, licence number, licence state, date of birth) read from the licence by AI, editable, marked as AI-read (D86) | Client, through Abulkalam, 2026-11-02; the "AI" note and auto-read when empty are Abulkalam's | client-confirmed |
 | Address on the contract chosen between the stated address (application) and the licence address; the choice is not stored (D118) | Abulkalam, 2026-11-26 | client-confirmed |
+| Void a sent, unsigned contract from our app (firma cancel); one pending contract per driver (D120) | Client, revisions spec 2026-11-28 section 6 | client-confirmed |
+| New contract after a finished one, pre-filled; after a signed one the one-time charges (deposit too) start at $0 and the start date is never a charged day; the newest signed contract replaces hand-set rent (D120) | Client, section 6; $0 deposit on the PDF: Abulkalam 2026-11-30; pre-fill: ours | client-confirmed |
+| Previous contracts listed on the driver page with their signed PDFs, staff only (D120) | Client, section 6 | client-confirmed |
+| The vehicle's model year is never shown or printed: not in the fleet list, not on the contract PDF, not in texts or photo pages (D119) | Abulkalam, 2026-11-26 (customers complain about old cars) | client-confirmed |
 | Licence read refused for a limit or quota (429), a busy AI (503) or another reason (502) gets its own message (D118) | Abulkalam, 2026-11-26 | client-confirmed |
 | Lease disclosure summary shown beside the form | Sample contract's rate disclosure block | from a document |
 | Live preview while typing | Ours | our suggestion |

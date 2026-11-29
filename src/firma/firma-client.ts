@@ -107,6 +107,12 @@ export interface FirmaClient {
   ): Promise<FirmaRequestState>;
   /** Downloads a file from one of the links of a `FirmaRequestState` (25 MB at most, 30 s). */
   download(url: string): Promise<FirmaDownload>;
+  /** Cancels an unfinished signing request and tells the signer (D120, "Void"). Refused by firma when already finished. */
+  cancel(
+    id: string,
+    reason: string,
+    options?: FirmaLookupOptions,
+  ): Promise<void>;
 }
 
 /** Injection token. The value is null when `FIRMA_API_KEY` is not set: sending then answers 503. */
